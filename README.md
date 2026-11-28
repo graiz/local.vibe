@@ -19,6 +19,7 @@ macOS and Windows. Single Go binary. No external services.
 - **Agent-friendly** — paste `curl http://localhost:7999/setup.md` into Claude Code / Cursor and it understands the setup
 - **Git worktrees** — `vibe start` in a worktree gets its own `branch.myapp.vibe` on its own port, no config
 - **Bookmark anything** — route `tailscale.vibe` → your Tailscale machine, `office.vibe` → Home Assistant
+- **Peers (experimental)** — pair two machines and open each other's apps by name: `design.vibe` on your laptop reaches the app running on your desktop
 - **Zero hidden deps** — single binary, Cobra + Go stdlib, no Node, no Docker
 
 ## Install
@@ -32,6 +33,8 @@ cd local.vibe
 ```
 
 Installs Homebrew (if missing), Go, dnsmasq, `/etc/resolver/vibe`, pf rules for port forwarding, and a local TLS CA trusted in your Keychain — then opens the dashboard.
+
+Run it in Terminal on the Mac itself: macOS asks you to approve trusting the CA, and a session without a screen (SSH) can't show that prompt. Setup still finishes everything else over SSH and tells you to re-run `sudo vibe setup` locally to complete the trust step; re-running it never disturbs a CA that's already trusted.
 
 ### Windows (preview)
 
@@ -127,41 +130,79 @@ When a managed route's process rebinds to a different port or exits, the daemon 
 
 ## Peers (experimental)
 
-Two machines running vibe on the same network can browse each other's routes:
-type `face.vibe` on your laptop and reach the app running on your desktop.
-Off by default — enable it on **both** machines by adding to `~/.vibe/config.json`
-(then restart the daemon):
+Pair two machines running vibe and each one can open the other's apps by name.
+Type `design.vibe` on your laptop and you get the app running on your desktop.
+It works over your local network or Tailscale.
 
-```json
-{ "daemon": { "peers": { "enabled": true } } }
-```
+- **One dashboard for both machines.** A paired machine's routes appear in the
+  dashboard and `vibe list`, grouped under `on <machine>`, with a `disconnected`
+  badge only when that machine is offline.
+- **Real HTTPS, your own certificate.** The browser talks to your local daemon
+  as usual, and the daemons relay to each other over mutual TLS, so peer routes
+  need no extra trust setup.
+- **Local always wins.** If both machines have a `web` route, yours is the one
+  you get; the peer's copy is marked as shadowed, never silently hidden.
+- **OAuth sign-in keeps working.** For a peer app with an `oauth_callback_port`,
+  your machine catches the provider's `localhost` redirect and asks you to confirm
+  before handing it to the other machine. It never forwards blindly.
+- **Renames follow along.** Rename a Mac and its peers pick up the new name.
 
-Pair once, with a code you read off the other machine's screen:
+### Turning it on
+
+Peers are off by default. In the dashboard's **Peers** section, click
+**Enable peers** on both machines, or run `vibe peers enable`. No restart is needed.
+On macOS, allow vibe when it asks for **Local Network** access; without it vibe
+can't reach the other machine.
+
+### Pairing
+
+<p align="center">
+  <img src="docs/peers-add.jpg" alt="Add peer: this machine's code and nearby machines" width="420">
+  &nbsp;
+  <img src="docs/peers-pair.jpg" alt="Enter the code shown on the other machine" width="400">
+</p>
+
+1. Open **Add peer** on both machines. Each shows its own code at the top (eight
+   characters, like `K7QM-3XR9`, valid for five minutes) and lists the machines
+   it found on your network and Tailscale.
+2. On either machine, click **Pair** next to the other one, type the code shown
+   on the other machine's screen, and click **Done**. Both sides are paired in one
+   step.
+
+Not listed? Type its address (LAN IP, `.local` name or Tailscale name) and click
+**Check**. vibe says what it found there: no vibe, vibe that isn't showing a
+code, or a Mac blocking local network access.
+
+The same from the command line:
 
 ```bash
-# on the machine that has the routes
-vibe peer invite
-# invite code: 481923 (valid 5 minutes)
-
-# on the other machine (host can be a .local name, LAN IP, or Tailscale MagicDNS name)
-vibe peer add desktop.local --code 481923
+vibe peers enable                              # on both machines
+vibe peer invite                               # machine A prints a code
+vibe peer add desktop.local --code K7QM-3XR9   # machine B pairs with it
 ```
 
-That's it — the peer's routes now resolve in your browser, show up in
-`vibe list` and the dashboard (read-only, grouped under the peer's name), and
-`vibe doctor` reports peer reachability. Local routes always win a name clash;
-shadowed peer routes are marked, never silently hidden.
+To rename a peer, change its address or unpair it, click **Edit** on its header
+(or `vibe peer edit` / `vibe peer remove`). **Turn off peers** at the bottom of
+the Add peer dialog (or `vibe peers disable`) stops everything at once and keeps
+your pairings for next time.
 
-Security model, in one breath: pairing pins each machine's key SSH-style
-(the invite code authenticates that one exchange), all peer traffic is mutual-TLS
-between the two daemons on port 7444, an unpaired machine on your network gets a
-TLS handshake failure and nothing else, and a paired peer can only *read your
-route names and browse your routes* — never start, stop, register, or otherwise
-operate your daemon, whose API stays loopback-only. Browser certificates never
-leave either machine.
+### Security model
 
-Unpair anytime with `vibe peer remove <name>`. If a peer was reinstalled and its
-key changed, vibe refuses to reconnect until you remove and re-pair — by design.
+- **Nothing is broadcast, and an unpaired machine isn't listening.** vibe accepts
+  pairing connections only while a code is on screen; closing Add peer withdraws
+  it. Searching for machines happens only when you open Add peer.
+- **The code is the authentication.** It never leaves the machine showing it;
+  each side proves it knows the code, bound to both machines' keys, so a machine in
+  the middle can't impersonate either one. Codes allow five tries and are
+  stretched so they can't be brute-forced in the five-minute window.
+- **Keys are pinned, SSH-style.** Every later connection is mutual TLS on port
+  7444, checked against the pinned key. An unpaired machine gets a TLS handshake
+  failure. If a peer is reinstalled and its key changes, vibe refuses to connect
+  until you remove and re-pair it.
+- **Peers can browse, never operate.** A paired machine can read your route names
+  and open your routes. It can't start, stop, register or change anything; the
+  daemon's API stays on your own machine. Browser certificates never leave either
+  machine.
 
 ---
 
@@ -184,8 +225,10 @@ vibe doctor                          # Diagnose DNS, listeners, redirect, certs
 vibe doctor --fix                    # Repair the privileged-port redirect
 vibe open myapp                      # Open in browser
 vibe peers                           # List paired machines + their routes (experimental)
-vibe peer invite                     # Open a one-time pairing window (experimental)
-vibe peer add <host> --code NNNNNN   # Pair with another machine (experimental)
+vibe peers enable | disable          # Turn peers on or off; pairings are kept (experimental)
+vibe peer invite                     # Show a one-time pairing code (experimental)
+vibe peer add <host> --code CODE     # Pair with a machine showing a code, e.g. K7QM-3XR9 (experimental)
+vibe peer edit <name> --host HOST    # Change a peer's address; --name renames, --port too (experimental)
 vibe peer remove <name>              # Unpair (experimental)
 vibe dev                             # Rebuild + restart daemon (for contributors)
 ```
@@ -278,8 +321,10 @@ The API is unauthenticated, so **state-changing calls are rejected when they com
 | Path | Purpose |
 |------|---------|
 | `~/.vibe/routes.json` | Persisted routes (sticky, managed, bookmark) |
-| `~/.vibe/config.json` | Daemon config (port, TLD, dashboard view) |
+| `~/.vibe/config.json` | Daemon config (port, TLD, dashboard view, peers on/off) |
 | `~/.vibe/certs/` | Local CA + leaf cert (trusted in Keychain on macOS, Windows Root store via certutil on Windows) |
+| `~/.vibe/peers.json` | Experimental peers: paired machines and their pinned keys |
+| `~/.vibe/certs/peer.pem` | Experimental peers: this machine's peer identity (separate from the browser CA) |
 | `~/.vibe/dns-backup.json` | Windows-only: pre-setup adapter DNS snapshot for clean uninstall |
 | `~/.vibe/daemon.log` | Daemon log |
 | `~/.vibe/{name}.log` | Per-route process logs (tailed on crash) |

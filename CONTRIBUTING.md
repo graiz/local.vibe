@@ -26,6 +26,8 @@ go vet ./...       # static analysis
 
 The daemon runs from a compiled binary — source changes aren't picked up until rebuilt. `vibe dev` handles the full cycle.
 
+On macOS, `vibe dev` (and `vibe install`) signs the build with your own code-signing identity if you have one (Developer ID, else Apple Development — e.g. from signing into Xcode), so macOS keeps vibe's camera, Documents and Local Network permissions across rebuilds instead of asking again every time. Nothing about your identity goes into the repo. Without an identity the build stays ad-hoc signed, as before; set `VIBE_CODESIGN_IDENTITY=-` to turn signing off.
+
 One exception, macOS only: if you changed `pf-apply` (`cmd/pf_darwin.go`), also run `sudo vibe setup`. The root pf LaunchDaemon executes a staged copy of the binary at `/Library/Application Support/local.vibe/vibe-pf` — a deliberate guard so a root job never runs a user-writable file — and only `setup` refreshes that copy. `vibe dev` updates the CLI you invoke by hand but leaves the old code running at boot and on network changes, which looks exactly like your change having no effect.
 
 ## Code style
