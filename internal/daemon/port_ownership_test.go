@@ -33,15 +33,15 @@ func spawnIsolatedSleep(t *testing.T) int {
 	return cmd.Process.Pid
 }
 
-// TestLsofListenPortRestrictsToGivenPIDs is the direct regression for the
+// TestListenPortOfPIDsRestrictsToGivenPIDs is the direct regression for the
 // missing `-a`: lsof ORs its filters by default, so `-iTCP -sTCP:LISTEN -p PID`
 // without `-a` returns every listening socket on the machine. A process that
 // listens on nothing must yield no port — otherwise process-group discovery
 // hands back a stranger's port.
-func TestLsofListenPortRestrictsToGivenPIDs(t *testing.T) {
+func TestListenPortOfPIDsRestrictsToGivenPIDs(t *testing.T) {
 	pid := spawnIsolatedSleep(t) // listens on nothing
-	if port, ok := lsofListenPort([]int{pid}); ok {
-		t.Fatalf("lsofListenPort returned %d for a process that listens on nothing; -a filter is missing", port)
+	if port, ok := listenPortOfPIDs([]int{pid}); ok {
+		t.Fatalf("listenPortOfPIDs returned %d for a process that listens on nothing (on lsof: the -a filter is missing)", port)
 	}
 }
 

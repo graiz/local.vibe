@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,11 +27,19 @@ func uninstallPlatform() error {
 
 	// LaunchAgent (user). Resolve the real user's home: under sudo,
 	// os.UserHomeDir is root's, and the agent setup installed would survive.
-	if _, agentDir := realUserHomeAndAgentDir(); agentDir != "" {
+	if home, agentDir := realUserHomeAndAgentDir(); agentDir != "" {
 		path := filepath.Join(agentDir, "com.vibe.daemon.plist")
 		_ = exec.Command(launchctlPath, "unload", path).Run()
-		_ = os.Remove(path)
-		fmt.Println("  LaunchAgent removed")
+		repairRootOwnedDir(home, "Library", "LaunchAgents")    // an older setup may have left it root-owned
+		err := asUser(func() error { return os.Remove(path) }) // as the user: see asUser
+		switch {
+		case err == nil:
+			fmt.Println("  LaunchAgent removed")
+		case errors.Is(err, os.ErrNotExist):
+			fmt.Println("  LaunchAgent already gone")
+		default:
+			fmt.Fprintf(os.Stderr, "  warning: could not remove %s: %v\n", path, err)
+		}
 	}
 
 	// LaunchDaemon (root, pf rules)
@@ -81,11 +90,13 @@ func uninstallPlatform() error {
 		}
 		fmt.Println("  Trusted CA removed from Keychain")
 
-		_ = os.RemoveAll(certsDir)
+		// Removals under ~ run as the user: as root, a symlinked ancestor
+		// (~/.claude -> /somewhere) would aim RemoveAll outside the home.
+		_ = asUser(func() error { return os.RemoveAll(certsDir) })
 		fmt.Println("  ~/.vibe/certs removed")
 
 		// Global agent skill
-		_ = vibeskill.UninstallFrom(home)
+		_ = asUser(func() error { return vibeskill.UninstallFrom(home) })
 		fmt.Println("  ~/.claude/skills/local-vibe removed")
 	}
 

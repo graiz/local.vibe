@@ -40,3 +40,12 @@ func isDecorationOnly(s string) bool {
 	}
 	return true
 }
+
+// isShellJobControlNoise reports bash's two complaints when started
+// interactive (`-i`) without a terminal — which is every managed route on
+// Linux, spawned `$SHELL -lic` by a systemd unit. They say nothing about
+// the route, and in a crash diagnosis they'd spend two of the tail's lines.
+func isShellJobControlNoise(s string) bool {
+	return strings.HasSuffix(s, "cannot set terminal process group (-1): Inappropriate ioctl for device") ||
+		strings.HasSuffix(s, "no job control in this shell")
+}

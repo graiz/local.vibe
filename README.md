@@ -68,9 +68,26 @@ netsh interface ipv4 set dnsservers name="Wi-Fi" dhcp
 
 **Firefox:** modern Firefox honors `security.enterprise_roots.enabled` and reads the Windows root store, so it picks up the local CA automatically. If you still see a cert warning on `https://*.vibe`, open `about:config`, search for `security.enterprise_roots.enabled`, and set it to `true`. Same setting applies on macOS (it reads Keychain).
 
-### Linux
+### Linux (preview)
 
-Linux support is documented but not yet automated. Run `./setup.sh` for now and follow the printed instructions, or wait for the dedicated Linux branch.
+Needs a systemd distro with **systemd-resolved** running and `/etc/resolv.conf` pointing at its stub (the default on Ubuntu 22.04+, Fedora, and most current desktops), systemd ≥ 246, nftables, and Go to build.
+
+```bash
+git clone https://github.com/graiz/local.vibe.git
+cd local.vibe
+./setup.sh          # builds, installs ~/.local/bin/vibe, runs vibe setup via sudo
+```
+
+`vibe setup` then:
+
+- routes `*.vibe` lookups to the daemon's embedded resolver (`127.0.0.1:5354`) through systemd-resolved, on a dummy `vibe0` link that carries only the `~vibe` domain. No other lookup touches vibe, so DNS keeps working when the daemon is down.
+- loads an nftables table (`inet vibe`) that redirects loopback :80/:443 to the daemon's ports. firewalld leaves it alone, it is re-loaded automatically after `nftables.service` starts or reloads (whose config flushes the whole ruleset), and `vibe doctor --fix` restores it after anything else flushes it.
+- generates the local CA and trusts it in the system store (`update-ca-certificates` / `update-ca-trust` / `trust`) **and** in the NSS databases Chrome and Firefox actually read (`~/.pki/nssdb` plus every Firefox profile, snap and flatpak included). It installs NSS's `certutil` if it's missing. Restart open browsers afterwards.
+- runs the daemon as a systemd user service (`~/.config/systemd/user/vibe.service`) that starts at login. Managed dev servers survive daemon restarts, as on macOS.
+
+The binary lives in `~/.local/bin` (user-owned, so `vibe dev` works without sudo). sudo's `secure_path` doesn't include that directory, so run privileged commands by full path: `sudo ~/.local/bin/vibe setup`, `sudo ~/.local/bin/vibe uninstall`.
+
+Debian 12 desktops ship without systemd-resolved. Setup stops before changing anything and prints the two commands that enable it. `vibe uninstall` reverses every step.
 
 ## Your first app
 

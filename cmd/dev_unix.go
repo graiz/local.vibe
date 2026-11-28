@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
-// defaultVibeInstallPath is the fallback path when `which vibe` fails.
-// macOS Homebrew is the canonical install location.
+// defaultVibeInstallPath is the fallback path when `which vibe` fails: the
+// same per-OS location `vibe install` and setup.sh use (Homebrew prefix on
+// macOS, ~/.local/bin on Linux).
 func defaultVibeInstallPath() string {
-	return "/opt/homebrew/bin/vibe"
+	return installDestination()
 }
 
 // replaceVibeBinary builds the source tree and atomically swaps it into
@@ -19,7 +21,15 @@ func defaultVibeInstallPath() string {
 // the running binary, and so we can SIGKILL the running process *after*
 // the new binary is on disk — LaunchAgent's KeepAlive then resurrects it
 // pointing at the new code.
+//
+// A symlinked binary is replaced at its target, not the link: the autostart
+// unit (systemd ExecStart, LaunchAgent) records the resolved path, so
+// renaming the build over the link would leave the daemon restarting on the
+// old target while `vibe dev` reports success.
 func replaceVibeBinary(srcDir, binary string) error {
+	if resolved, err := filepath.EvalSymlinks(binary); err == nil {
+		binary = resolved
+	}
 	tmpBin := binary + ".tmp"
 	build := exec.Command("go", "build", "-o", tmpBin, ".")
 	build.Dir = srcDir

@@ -7,52 +7,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/graiz/local.vibe/internal/config"
-	"github.com/graiz/local.vibe/internal/vibeskill"
 )
-
-// installVibeSkillBestEffort runs the skill install as a labeled step but never
-// fails setup — on error it prints a "skipped" note and returns. No-op when
-// --no-skill was passed.
-func installVibeSkillBestEffort() {
-	if setupNoSkill {
-		return
-	}
-	fmt.Printf("  %-54s", "Installing agent skill (~/.claude/skills/local-vibe)...")
-	if err := installVibeSkill(); err != nil {
-		fmt.Printf("skipped (%v)\n", err)
-		return
-	}
-	fmt.Println("ok")
-}
-
-// installVibeSkill writes the global local.vibe agent skill into the real
-// user's home (not root's, when invoked via sudo) and chowns the created tree
-// back to that user so they can later edit or remove it. The files are
-// world-readable regardless, so the user-mode daemon and coding agents can read
-// them either way.
-func installVibeSkill() error {
-	home, err := realUserHome()
-	if err != nil {
-		return err
-	}
-	if _, err := vibeskill.InstallTo(home); err != nil {
-		return err
-	}
-	// Best-effort chown of every directory level we may have created plus the
-	// file itself. chownToUser no-ops when not running under sudo.
-	chownToUser(filepath.Join(home, ".claude"))
-	chownToUser(filepath.Join(home, ".claude", "skills"))
-	chownToUser(filepath.Join(home, ".claude", "skills", vibeskill.SkillName))
-	chownToUser(vibeskill.Path(home))
-	return nil
-}
 
 // launchDaemonPlist is a root-owned LaunchDaemon that applies vibe's pf redirect
 // at boot and re-applies it on every network change (WatchPaths on resolv.conf),
@@ -376,10 +336,6 @@ func installLaunchAgent() error {
 	home, agentDir := realUserHomeAndAgentDir()
 	logPath := filepath.Join(home, ".vibe", "daemon.log")
 
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		return fmt.Errorf("create LaunchAgents dir: %w", err)
-	}
-
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -413,10 +369,24 @@ func installLaunchAgent() error {
 	// Unload existing agent before overwriting
 	_ = exec.Command(launchctlPath, "unload", agentPlist).Run()
 
-	if err := os.WriteFile(agentPlist, []byte(plist), 0644); err != nil {
-		return fmt.Errorf("write agent plist: %w", err)
-	}
-	return nil
+	// Written as the user (asUser): the plist is theirs, and a symlink
+	// planted at its path can't aim a root write at a system file. Setups
+	// before asUser left the plist — and, when they created it, the
+	// LaunchAgents dir — root-owned: fix the dir first, then unlink before
+	// writing (replacing needs only write access to the dir, not the file).
+	repairRootOwnedDir(home, "Library", "LaunchAgents")
+	return asUser(func() error {
+		if err := os.MkdirAll(agentDir, 0755); err != nil {
+			return fmt.Errorf("create LaunchAgents dir: %w", err)
+		}
+		if err := os.Remove(agentPlist); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("replace agent plist: %w", err)
+		}
+		if err := os.WriteFile(agentPlist, []byte(plist), 0644); err != nil {
+			return fmt.Errorf("write agent plist: %w", err)
+		}
+		return nil
+	})
 }
 
 func realUserHomeAndAgentDir() (home, agentDir string) {
@@ -463,89 +433,12 @@ func verifyDNS() error {
 	return fmt.Errorf("DNS lookup failed for test.vibe: %w\nCheck that dnsmasq is running and /etc/resolver/vibe exists", lastErr)
 }
 
-func generateCerts() error {
-	home, _ := realUserHome()
-	vibeDir := filepath.Join(home, ".vibe")
-
-	// Ensure ~/.vibe/ exists and is owned by the real user before any cert
-	// work. Without this, cert.EnsureCA's MkdirAll creates ~/.vibe/ as root,
-	// and the user-mode daemon (LaunchAgent) later can't write daemon.pid,
-	// daemon.log, or the unix socket. See issues #2 and #5.
-	if err := os.MkdirAll(vibeDir, 0755); err != nil {
-		return fmt.Errorf("create %s: %w", vibeDir, err)
-	}
-	chownToUser(vibeDir)
-	if err := generateCertsIn(home); err != nil {
-		return err
-	}
-	// Chown cert files to real user when running as sudo
-	chownCertsToUser(filepath.Join(vibeDir, "certs"))
-	return nil
-}
-
-func trustCA() error {
-	home, _ := realUserHome()
-	return trustCAIn(home)
-}
-
 func enableTLSConfig() error {
 	home, _ := realUserHome()
 	cfgPath := filepath.Join(home, ".vibe", "config.json")
-	if err := updateConfigJSON(cfgPath, func(daemon map[string]any) {
-		daemon["tls"] = tlsConfigFor(home, daemon["tls"])
-	}); err != nil {
-		return err
-	}
-
-	chownToUser(cfgPath)
-	return nil
-}
-
-// sudoUser returns the account that invoked `sudo vibe setup`, when there is
-// one other than root. Everything setup writes into the user's home — certs,
-// config, the LaunchAgent, the agent skill — resolves and chowns through it.
-func sudoUser() (*user.User, bool) {
-	name := os.Getenv("SUDO_USER")
-	if name == "" || name == "root" {
-		return nil, false
-	}
-	u, err := user.Lookup(name)
-	if err != nil {
-		return nil, false
-	}
-	return u, true
-}
-
-// realUserHome is the invoking user's home: the sudo caller's under sudo,
-// else the current user's.
-func realUserHome() (string, error) {
-	if u, ok := sudoUser(); ok {
-		return u.HomeDir, nil
-	}
-	return os.UserHomeDir()
-}
-
-// chownToUser hands a path setup created as root back to the sudo caller.
-// No-op when not running under sudo.
-func chownToUser(path string) {
-	u, ok := sudoUser()
-	if !ok {
-		return
-	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	_ = os.Chown(path, uid, gid)
-}
-
-// chownCertsToUser is chownToUser over a directory and its direct entries.
-func chownCertsToUser(dir string) {
-	chownToUser(dir)
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		chownToUser(filepath.Join(dir, e.Name()))
-	}
-}
-
-func openTTYPlatform() (*os.File, error) {
-	return os.Open("/dev/tty")
+	return asUser(func() error {
+		return updateConfigJSON(cfgPath, func(daemon map[string]any) {
+			daemon["tls"] = tlsConfigFor(home, daemon["tls"])
+		})
+	})
 }

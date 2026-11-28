@@ -3,9 +3,7 @@
 package daemon
 
 import (
-	"fmt"
 	"os"
-	"strings"
 	"syscall"
 )
 
@@ -27,20 +25,4 @@ func terminateProcess(pid int) error {
 // the daemon's own health dial — and those were being SIGTERMed as "holders".
 func findPortHoldersDefault(port int) []int {
 	return pidsListeningOnPort(port)
-}
-
-// pidCommandDefault returns a short command name for a pid via
-// `ps -p PID -o comm=`. Best-effort: returns "" on error or empty output.
-func pidCommandDefault(pid int) string {
-	out, err := runTool("ps", "-p", fmt.Sprintf("%d", pid), "-o", "comm=")
-	if err != nil {
-		return ""
-	}
-	cmd := strings.TrimSpace(string(out))
-	// `ps -o comm=` returns the full path on macOS; trim to the basename for
-	// readability in the recovery message.
-	if i := strings.LastIndex(cmd, "/"); i >= 0 {
-		cmd = cmd[i+1:]
-	}
-	return cmd
 }

@@ -83,3 +83,17 @@ func TestTailLogFileKeepsLinesWithContent(t *testing.T) {
 		}
 	}
 }
+
+// On Linux every managed route runs under `bash -lic` without a tty, so bash
+// opens each log with two job-control complaints. They must not take up the
+// crash-diagnosis window.
+func TestTailLogFileDropsBashJobControlNoise(t *testing.T) {
+	p := writeLog(t,
+		"bash: cannot set terminal process group (-1): Inappropriate ioctl for device",
+		"bash: no job control in this shell",
+		"Error: Cannot find module 'next'",
+	)
+	if got, want := tailLogFile(p, 12), "Error: Cannot find module 'next'"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
