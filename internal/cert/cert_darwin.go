@@ -50,10 +50,11 @@ func TrustCA(certsDir string) error {
 		if _, err := runSecurity("verify-cert", "-c", certPath); err == nil {
 			return nil // already trusted: leave it alone
 		}
-		// In the keychain but not trusted (an earlier attempt added the
-		// certificate and then failed to set trust). Nothing to lose by
-		// removing this copy so the add below starts clean.
-		_, _ = runSecurity("delete-certificate", "-Z", thumb, systemKeychain)
+		// In the keychain but the check says untrusted. Never delete it
+		// first: the check runs as root and can't see trust granted in the
+		// user's own domain, and over SSH the add below is refused — a
+		// delete here left the machine with no CA at all. add-trusted-cert
+		// sets trust on a certificate that's already present.
 	}
 
 	if out, err := runSecurity("add-trusted-cert", "-d", "-r", "trustRoot", "-k", systemKeychain, certPath); err != nil {

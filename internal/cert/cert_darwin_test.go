@@ -127,3 +127,27 @@ func TestTrustCAOtherFailureIsAnError(t *testing.T) {
 		t.Fatalf("err = %v; want a plain error", err)
 	}
 }
+
+// Review of #33: this exact CA present but verify-cert failing (trust granted
+// only in the user's own domain, which root's check can't see) must never be
+// deleted before a successful add — over SSH the add is refused, and deleting
+// first left the machine with no CA at all.
+func TestTrustCAPresentButUnverifiedIsNeverDeletedFirst(t *testing.T) {
+	for _, refused := range []bool{true, false} {
+		f := &fakeSecurity{addFails: refused,
+			addOut: "SecTrustSettingsSetTrustSettings: The authorization was denied since no user interaction was possible."}
+		dir := withFake(t, f)
+		thumb, _ := CAThumbprint(dir)
+		f.hashes = []string{thumb}
+		err := TrustCA(dir)
+		if refused && !errors.Is(err, ErrTrustNeedsInteraction) {
+			t.Fatalf("refused add: err = %v; want ErrTrustNeedsInteraction", err)
+		}
+		if !refused && err != nil {
+			t.Fatalf("add ok: err = %v", err)
+		}
+		if d := callsWith(f, "delete-certificate"); len(d) != 0 {
+			t.Fatalf("refused=%v: deleted this CA: %v", refused, d)
+		}
+	}
+}
