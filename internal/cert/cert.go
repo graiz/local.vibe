@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -192,6 +193,12 @@ func CAThumbprint(certsDir string) (string, error) {
 	sum := sha1.Sum(cert.Raw)
 	return strings.ToUpper(hex.EncodeToString(sum[:])), nil
 }
+
+// ErrTrustNeedsInteraction means the OS refused to trust the CA because no
+// one could approve it — macOS changes trust settings only with an approval
+// in a logged-in desktop session, which `sudo vibe setup` over SSH lacks.
+// Setup treats it as a warning, not a failure.
+var ErrTrustNeedsInteraction = errors.New("trusting the CA needs an interactive desktop session")
 
 // TrustCA installs the CA certificate into the OS-level trust store.
 // Implementation lives in cert_<goos>.go. Requires elevated privileges.

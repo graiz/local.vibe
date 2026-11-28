@@ -101,7 +101,7 @@ func setupPlatform() error {
 		{"Verifying DNS resolution (test.vibe → 127.0.0.1)", verifyDNS},
 	}
 
-	err := runSteps(steps)
+	warned, err := runSteps(steps)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\nSetup failed: %v\n", err)
 		return err
@@ -113,7 +113,7 @@ func setupPlatform() error {
 	installVibeSkillBestEffort()
 
 	fmt.Println()
-	fmt.Println("Setup complete! HTTPS enabled for all *.vibe domains.")
+	fmt.Println(setupDoneMessage(warned))
 	fmt.Println("Daemon starts automatically at login.")
 
 	if promptYN("Start the daemon now and open https://local.vibe?") {
