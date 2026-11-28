@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,7 +87,19 @@ func generateCertsIn(home string) error {
 
 // trustCAIn installs home/.vibe/certs/ca.pem into the OS trust store.
 func trustCAIn(home string) error {
-	return cert.TrustCA(filepath.Join(home, ".vibe", "certs"))
+	return trustStepResult(cert.TrustCA(filepath.Join(home, ".vibe", "certs")))
+}
+
+// trustStepResult turns the OS refusing to trust the CA for lack of an
+// interactive session into a setup warning that recommends running setup
+// interactively; any other failure stays an error.
+func trustStepResult(err error) error {
+	if errors.Is(err, cert.ErrTrustNeedsInteraction) {
+		return setupWarning{"macOS needs you to approve trusting the local.vibe CA, and this session can't show the prompt. " +
+			"Run `sudo vibe setup` again in Terminal on this Mac's own screen (not over SSH) and approve it. " +
+			"Until then https://*.vibe pages show certificate warnings in the browser; everything else is set up."}
+	}
+	return err
 }
 
 // configuredDaemonPortsIn reads the daemon's HTTP and TLS ports from the
