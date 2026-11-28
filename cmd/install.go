@@ -43,6 +43,10 @@ var installCmd = &cobra.Command{
 // daemon runs from that path, and modifying a running signed Mach-O gets it
 // (and the next exec of that file) killed.
 func installTo(self, dest string) error {
+	// Replace a symlink's target, not the link (copying through it used to).
+	if real, err := filepath.EvalSymlinks(dest); err == nil {
+		dest = real
+	}
 	dir := filepath.Dir(dest)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("create install dir %s: %w", dir, err)
@@ -60,11 +64,9 @@ func installTo(self, dest string) error {
 	if err := os.Chmod(tmpPath, 0755); err != nil {
 		return fmt.Errorf("install to %s: %w", dest, err)
 	}
+	preserveOwner(tmpPath, dest) // under sudo, don't leave a root-owned binary
 	signBuild(tmpPath)
-	if err := os.Rename(tmpPath, dest); err != nil {
-		return fmt.Errorf("install to %s: %w\n(try running with elevated privileges)", dest, err)
-	}
-	return nil
+	return swapIntoPlace(tmpPath, dest)
 }
 
 // codesignCmd signs a built binary in place — setup.sh runs it on the binary
@@ -88,13 +90,21 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 
-	_, err = io.Copy(out, in)
-	return err
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	// A write error can surface only at close (full disk, network mount);
+	// ignoring it would install a truncated binary over a working one.
+	return out.Close()
 }
 
 func init() {
 	rootCmd.AddCommand(installCmd)
 	rootCmd.AddCommand(codesignCmd)
+}
+
+func installErr(dest string, err error) error {
+	return fmt.Errorf("install to %s: %w\n(if the directory isn't writable, run with elevated privileges)", dest, err)
 }

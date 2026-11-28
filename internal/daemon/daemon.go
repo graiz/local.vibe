@@ -97,8 +97,9 @@ type Server struct {
 	peerFP         string
 	peerList       []peer.Peer
 	peerInviteCode string
-	// peerPairsInFlight counts pairings between consuming the code and
-	// saving the pin; the listener stays up while it is non-zero.
+	// peerPairsInFlight counts pairing attempts from their reservation
+	// (peerPairReserve, before the 600k-round proof check) until
+	// endPeerPairing after the reply; the listener stays up while non-zero.
 	peerPairsInFlight int
 	peerInviteExpires time.Time
 	peerPairAttempts  int // proof checks reserved against the current invite (peerPairReserve)

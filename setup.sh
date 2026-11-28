@@ -64,7 +64,8 @@ fi
 # place — a running daemon executes it, and macOS kills a signed binary that
 # changes under it.
 { cp vibe "$INSTALL_DIR/vibe.new" && mv -f "$INSTALL_DIR/vibe.new" "$INSTALL_DIR/vibe"; } 2>/dev/null \
-  || { sudo cp vibe "$INSTALL_DIR/vibe.new" && sudo mv -f "$INSTALL_DIR/vibe.new" "$INSTALL_DIR/vibe"; }
+  || { sudo cp vibe "$INSTALL_DIR/vibe.new" && sudo mv -f "$INSTALL_DIR/vibe.new" "$INSTALL_DIR/vibe"; } \
+  || { sudo rm -f "$INSTALL_DIR/vibe.new"; fail "Could not install to $INSTALL_DIR/vibe"; }
 ok "Installed to $INSTALL_DIR/vibe"
 
 # ── System setup (requires sudo) ─────────────────────────

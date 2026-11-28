@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -66,11 +67,18 @@ func TestInstallSignsThenSwaps(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("old"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	running, err := os.Open(dest) // the daemon's view of its own binary
-	if err != nil {
-		t.Fatal(err)
+	// The daemon's view of its own binary. Not on Windows: a plain open
+	// handle (no FILE_SHARE_DELETE) blocks every rename there, unlike the
+	// daemon's image handle, which is why Windows moves the old file aside.
+	var running *os.File
+	if runtime.GOOS != "windows" {
+		f, err := os.Open(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		running = f
 	}
-	defer running.Close()
 
 	var signed []string
 	prev := signBuild
@@ -91,14 +99,54 @@ func TestInstallSignsThenSwaps(t *testing.T) {
 	if got, _ := os.ReadFile(dest); string(got) != "new" {
 		t.Fatalf("dest = %q; want new", got)
 	}
-	if old, _ := io.ReadAll(running); string(old) != "old" {
-		t.Fatalf("the running binary's file was rewritten in place: reads %q", old)
+	if running != nil {
+		if old, _ := io.ReadAll(running); string(old) != "old" {
+			t.Fatalf("the running binary's file was rewritten in place: reads %q", old)
+		}
 	}
-	if len(signed) != 1 || signed[0] == dest || filepath.Dir(signed[0]) != filepath.Dir(dest) {
+	realDir, _ := filepath.EvalSymlinks(filepath.Dir(dest)) // macOS: /var → /private/var
+	if len(signed) != 1 || signed[0] == dest || filepath.Dir(signed[0]) != realDir {
 		t.Fatalf("signed %v; want one temp file beside %s", signed, dest)
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), "*.tmp*")); len(left) != 0 {
 		t.Fatalf("temp files left behind: %v", left)
+	}
+}
+
+// An installed path that is a symlink (to a checkout's build, say) keeps
+// pointing where it pointed: the new binary replaces the link's target, not
+// the link.
+func TestInstallThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	prev := signBuild
+	signBuild = func(string) {}
+	t.Cleanup(func() { signBuild = prev })
+	dir := t.TempDir()
+	src, target, link := filepath.Join(dir, "src"), filepath.Join(dir, "build", "vibe"), filepath.Join(dir, "bin", "vibe")
+	for _, d := range []string{filepath.Dir(target), filepath.Dir(link)} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(src, []byte("new"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := installTo(src, link); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("install replaced the symlink itself (%v, %v)", fi.Mode(), err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "new" {
+		t.Fatalf("link target = %q; want new", got)
 	}
 }
 
