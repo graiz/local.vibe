@@ -14,6 +14,9 @@ var installCmd = &cobra.Command{
 	Short: "Install the vibe binary to your PATH",
 	Long:  `Copies the current binary to a standard location so it's available as 'vibe' in any terminal.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := installPreflight(); err != nil {
+			return err
+		}
 		dest := installDestination()
 
 		self, err := os.Executable()

@@ -378,7 +378,7 @@ func tailLogFile(path string, n int) string {
 	var meaningful []string
 	for _, l := range lines {
 		trimmed := strings.TrimSpace(stripANSI(l))
-		if isDecorationOnly(trimmed) {
+		if isDecorationOnly(trimmed) || isShellJobControlNoise(trimmed) {
 			continue
 		}
 		meaningful = append(meaningful, trimmed)

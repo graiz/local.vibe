@@ -13,7 +13,9 @@ var uninstallCmd = &cobra.Command{
             and the trusted CA in your Keychain
   Windows:  netsh portproxy rules, adapter DNS reset to DHCP, the vibe
             Scheduled Task, and the trusted CA in the system root store
-  Linux:    not yet implemented
+  Linux:    the vibe-dns / vibe-redirect system units (vibe0 link, nft
+            table), the vibe.service user unit, and the trusted CA in the
+            system store and browser NSS databases
 
 The vibe binary itself is left in place — delete it manually if you want
 a fully clean machine.`,

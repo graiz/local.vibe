@@ -13,7 +13,12 @@
 > uses `Get-DnsClientServerAddress` / `Get-NetAdapter` / `Get-NetIPInterface`
 > via PowerShell JSON, not netsh screen-scraping, so it works on
 > non-English Windows locales. `vibe uninstall` reverses every step.
-> Linux remains unimplemented — sections below describe its design.
+> Linux (status): implemented for systemd distros running
+> systemd-resolved — see `docs/superpowers/specs/2026-11-28-linux-support-design.md`
+> for the design as built (it supersedes the Linux columns below, which are
+> the original pre-implementation notes). Open follow-ups: a dnsmasq fallback
+> for systems without systemd-resolved (Debian 12 desktop default), non-systemd
+> distros, and a CI job that runs a real `sudo vibe setup` on an ubuntu runner.
 
 local.vibe is currently macOS- and Windows-supported. This document captures what would need to change to support Linux, and the design constraints that came out of reviewing PR #4 (first Linux attempt).
 

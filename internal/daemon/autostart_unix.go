@@ -2,13 +2,6 @@
 
 package daemon
 
-import (
-	"bufio"
-	"fmt"
-	"strconv"
-	"strings"
-)
-
 // adoptOrphan re-adopts a managed route's surviving child process after a
 // daemon restart. On unix, managed children run in their own process group
 // (Setpgid) and outlive the daemon that spawned them.
@@ -76,22 +69,4 @@ func (s *Server) portForeignToRoute(route *Route) bool {
 		}
 	}
 	return true // someone listens on our port, none are ours — a stranger
-}
-
-// pidsListeningOnPort returns the PIDs with a LISTEN socket on the given TCP
-// port, via `lsof -t -nP -iTCP:<port> -sTCP:LISTEN`. Empty on none (lsof exits
-// non-zero when there are no matches — that's "nobody listening", not an error).
-func pidsListeningOnPort(port int) []int {
-	out, err := runTool("lsof", "-t", "-nP", fmt.Sprintf("-iTCP:%d", port), "-sTCP:LISTEN")
-	if err != nil {
-		return nil
-	}
-	var pids []int
-	scanner := bufio.NewScanner(strings.NewReader(string(out)))
-	for scanner.Scan() {
-		if p, err := strconv.Atoi(strings.TrimSpace(scanner.Text())); err == nil {
-			pids = append(pids, p)
-		}
-	}
-	return pids
 }

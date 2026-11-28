@@ -16,7 +16,10 @@ fail() { echo -e "  ${RED}✗ $1${RESET}"; exit 1; }
 
 echo -e "${BOLD}local.vibe${RESET} — friendly names for local dev servers"
 
-# ── Homebrew ──────────────────────────────────────────────
+OS="$(uname -s)"
+
+# ── Homebrew (macOS) ──────────────────────────────────────
+if [[ "$OS" == "Darwin" ]]; then
 step "Checking Homebrew..."
 if command -v brew &>/dev/null; then
   ok "Homebrew installed"
@@ -32,11 +35,14 @@ else
   command -v brew &>/dev/null || fail "Homebrew installation failed"
   ok "Homebrew installed"
 fi
+fi
 
 # ── Go ────────────────────────────────────────────────────
 step "Checking Go..."
 if command -v go &>/dev/null; then
   ok "Go $(go version | awk '{print $3}' | sed 's/go//') installed"
+elif [[ "$OS" != "Darwin" ]]; then
+  fail "Go not found — install it (https://go.dev/dl, or your distro's golang package) and re-run"
 else
   info "Installing Go via Homebrew..."
   brew install go
@@ -56,9 +62,13 @@ ok "Built successfully"
 
 # ── Install binary ────────────────────────────────────────
 step "Installing binary..."
-INSTALL_DIR="/opt/homebrew/bin"
-if [[ ! -d "$INSTALL_DIR" ]]; then
-  INSTALL_DIR="/usr/local/bin"
+if [[ "$OS" == "Darwin" ]]; then
+  INSTALL_DIR="/opt/homebrew/bin"
+  [[ -d "$INSTALL_DIR" ]] || INSTALL_DIR="/usr/local/bin"
+else
+  # User-owned, so `vibe dev` can swap the binary without sudo.
+  INSTALL_DIR="$HOME/.local/bin"
+  mkdir -p "$INSTALL_DIR"
 fi
 # Copy beside, then rename into place: never rewrite the installed binary in
 # place — a running daemon executes it, and macOS kills a signed binary that
@@ -67,10 +77,16 @@ fi
   || { sudo cp vibe "$INSTALL_DIR/vibe.new" && sudo mv -f "$INSTALL_DIR/vibe.new" "$INSTALL_DIR/vibe"; } \
   || { sudo rm -f "$INSTALL_DIR/vibe.new"; fail "Could not install to $INSTALL_DIR/vibe"; }
 ok "Installed to $INSTALL_DIR/vibe"
+if [[ "$OS" != "Darwin" && -e /usr/local/bin/vibe ]]; then
+  info "An older /usr/local/bin/vibe exists — remove it (sudo rm /usr/local/bin/vibe) so it doesn't shadow $INSTALL_DIR/vibe"
+fi
+if [[ "$OS" != "Darwin" && ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
+  info "$INSTALL_DIR is not on your PATH yet — open a new login shell, or add it to your shell profile"
+fi
 
 # ── System setup (requires sudo) ─────────────────────────
 step "Configuring DNS and port forwarding..."
-info "This requires sudo to install dnsmasq, DNS resolver, and port forwarding rules."
+info "This requires sudo to install DNS routing, port forwarding rules, and the local CA."
 sudo "$INSTALL_DIR/vibe" setup
 ok "System configured"
 
@@ -88,6 +104,7 @@ echo -e "  Add routes, manage services, and get per-project setup instructions t
 echo ""
 
 # Open the dashboard
-if command -v open &>/dev/null; then
+# (On Linux, `vibe setup` already offered to open it.)
+if [[ "$OS" == "Darwin" ]] && command -v open &>/dev/null; then
   open https://local.vibe
 fi

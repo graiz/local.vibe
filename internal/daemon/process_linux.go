@@ -8,21 +8,38 @@ import (
 	"syscall"
 )
 
-// buildShellCommand on Linux uses `$SHELL -c` (no -i). The interactive flag
-// interferes with non-interactive runners (CI, systemd) without giving us
-// the nvm-shim benefit we get on macOS — Linux distros tend to put runtime
-// version managers on PATH via .bash_profile / .profile rather than .bashrc,
-// so a non-interactive shell is fine.
+// buildShellCommand on Linux uses `$SHELL -lic`, like macOS. Under the
+// systemd user unit the daemon starts with systemd's bare PATH, and the
+// version managers dev servers depend on (nvm, fnm, pyenv, …) add themselves
+// to ~/.bashrc — *below* the `case $- in *i*) ;; *) return;; esac` guard
+// Debian/Ubuntu's stock .bashrc opens with. Verified in an Ubuntu 24.04 VM
+// via systemd-run --user: `bash -c` and `bash -lc` both miss an nvm-style
+// PATH entry; only `-lic` finds it. The cost is two harmless lines bash
+// prints when interactive without a tty ("cannot set terminal process
+// group", "no job control in this shell") at the top of each route's log.
+// Kept as its own GOOS file rather than shared with darwin on purpose.
 func buildShellCommand(routeCmd string) *exec.Cmd {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/bash"
 	}
-	return exec.Command(shell, "-c", routeCmd)
+	return exec.Command(shell, "-lic", routeCmd)
 }
 
+// applySpawnAttrs puts each managed child in a new session (Setsid), which
+// also makes it a new process group with pgid == pid — everything the group
+// kills, adoption and ownership checks rely on, exactly as Setpgid did.
+//
+// Setsid rather than Setpgid because of `-lic`: an interactive bash in a
+// background process group that can reach a controlling terminal sends
+// itself SIGTTIN until it is foregrounded. Whenever the daemon has a tty —
+// `vibe serve` in a terminal, `go test` in an ssh/Lima shell — every route
+// froze in state T and never bound its port (reproduced in an Ubuntu VM
+// under `script`). A new session has no controlling terminal, so bash just
+// runs without job control. The systemd unit and the forked daemon (also
+// Setsid) never had a tty, which is why this only showed up interactively.
 func applySpawnAttrs(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
 func afterSpawn(name string, cmd *exec.Cmd) { _, _ = name, cmd }
