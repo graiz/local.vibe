@@ -1,6 +1,6 @@
 # local.vibe
 
-> `myapp.vibe` instead of `localhost:3000` — for every project on your Mac or Windows box.
+> `myapp.vibe` instead of `localhost:3000` — for every project on your Mac, Windows or Linux box.
 
 <p align="center">
   <img src="docs/dashboard-grid.jpg" alt="local.vibe dashboard" width="820">
@@ -8,7 +8,7 @@
 
 Dev work drifts into a mess of `localhost:3000`, `localhost:5173`, `localhost:8080` tabs. Which port was the blog on again? **local.vibe** gives every local project a friendly `.vibe` hostname and puts start/stop controls in one dashboard at [https://local.vibe](https://local.vibe).
 
-macOS and Windows. Single Go binary. No external services.
+macOS, Windows and Linux (preview). Single Go binary. No external services.
 
 ## What you get
 
